@@ -1,39 +1,81 @@
+"""Generate first; publish a separately reviewed file only on request."""
+
+from __future__ import annotations
+
+import argparse
 import os
-from dotenv import load_dotenv
-load_dotenv()
-from github_api import repo_bilgisi_al, dosyalari_getir, dosya_icerigini_oku, onemli_dosyalar, readme_push_et
-from readme_uretici import readme_uret
+import sys
+from pathlib import Path
 
-def main():
-    repo_url = input("GitHub repo URL gir: ").strip()
+from github_api import ApiError, GitHubClient, MAX_README_BYTES
+from readme_uretici import claude, template
 
-    print("Repo analiz ediliyor...")
-    bilgi = repo_bilgisi_al(repo_url)
-    sahibi = bilgi["sahibi"]
-    repo_adi = bilgi["repo_adi"]
 
-    dosya_listesi=dosyalari_getir(sahibi,repo_adi)
-    secilen_dosyalar=onemli_dosyalar(dosya_listesi)
-    print(f"{len(secilen_dosyalar)} dosya bulundu , içerikler incelenıyor ...")
+def parser():
+    cli = argparse.ArgumentParser(description="Generate reviewable GitHub README drafts.")
+    commands = cli.add_subparsers(dest="command", required=True)
+    gen = commands.add_parser("generate", help="Generate a draft without changing GitHub.")
+    gen.add_argument("repository", help="owner/repo or HTTPS GitHub URL")
+    gen.add_argument("--ref", help="Branch, tag or commit; defaults to repository default branch")
+    gen.add_argument("--language", choices=("en", "tr"), default="en")
+    gen.add_argument("--engine", choices=("template", "claude"), default="template")
+    gen.add_argument("--include-source", action="store_true",
+                     help="Explicitly send bounded public source excerpts to Claude")
+    gen.add_argument("--output", type=Path, help="Create a new local file instead of writing to stdout")
+    pub = commands.add_parser("publish", help="Publish an already reviewed local README.")
+    pub.add_argument("repository")
+    pub.add_argument("--branch", required=True)
+    pub.add_argument("--expected-sha", required=True,
+                     help="README blob SHA from the corresponding preview, or missing")
+    pub.add_argument("--file", type=Path, required=True)
+    return cli
 
-    dosya_icerikleri = {}
-    for dosya_yolu in secilen_dosyalar:
-        icerik = dosya_icerigini_oku(sahibi ,repo_adi,dosya_yolu)
-        if icerik:
-            dosya_icerikleri[dosya_yolu]=icerik
-            print(f"{dosya_yolu}")
 
-    print("Claude README yazıyor...")
-    readme = readme_uret(repo_adi, dosya_icerikleri)
+def main(argv=None):
+    args = parser().parse_args(argv)
+    try:
+        client = GitHubClient(os.environ.get("GITHUB_TOKEN", ""))
+        if args.command == "generate":
+            if args.include_source and args.engine != "claude":
+                raise ValueError("--include-source requires --engine claude.")
+            if args.output is not None and args.output.exists():
+                raise ValueError("Output already exists; choose a new filename.")
+            key = os.environ.get("ANTHROPIC_API_KEY", "")
+            model = os.environ.get("ANTHROPIC_MODEL", "")
+            if args.engine == "claude" and (not key or not model):
+                raise ValueError("Set ANTHROPIC_API_KEY and ANTHROPIC_MODEL for Claude mode.")
+            snapshot = client.snapshot(args.repository, args.ref)
+            if args.engine == "claude":
+                if snapshot.private:
+                    raise ValueError("Claude mode is limited to public repositories.")
+                samples = client.snippets(snapshot) if args.include_source else None
+                markdown = claude(snapshot, key=key, model=model,
+                                  language=args.language, samples=samples)
+            else:
+                markdown = template(snapshot, args.language)
+            if args.output:
+                with args.output.open("x", encoding="utf-8", newline="\n") as file:
+                    file.write(markdown)
+                print(f"Draft saved: {args.output}", file=sys.stderr)
+            else:
+                print(markdown, end="")
+            print(f"Inspected ref: {snapshot.ref}; commit: {snapshot.commit_sha}", file=sys.stderr)
+            print(f"README blob SHA: {snapshot.readme_sha or 'missing'}", file=sys.stderr)
+            print("Preview only. No GitHub files changed.", file=sys.stderr)
+        else:
+            if not args.file.is_file():
+                raise ValueError("Choose a local README file.")
+            with args.file.open("rb") as file:
+                raw = file.read(MAX_README_BYTES + 1)
+            if len(raw) > MAX_README_BYTES:
+                raise ValueError("README must be at most 256 KiB.")
+            commit = client.publish(args.repository, args.branch, args.expected_sha, raw.decode("utf-8"))
+            print(f"README published to {args.branch}: commit {commit}")
+        return 0
+    except (ApiError, ValueError, OSError) as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
 
-    print("README repoya push ediliyor...")
-    basarili = readme_push_et(sahibi, repo_adi, readme)
-
-    if basarili:
-        print(f"✓ README başarıyla güncellendi!")
-        print(f"  https://github.com/{sahibi}/{repo_adi}")
-    else:
-        print("✗ Push başarısız. Token'ı kontrol et.")
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
