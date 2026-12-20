@@ -1,243 +1,100 @@
-# 🤖 GitHub README Üretici / GitHub README Generator
+# GitHub README Generator
 
-[![Python](https://img.shields.io/badge/Python-3.8+-blue.svg)](https://python.org)
-[![Anthropic](https://img.shields.io/badge/Anthropic-Claude%20AI-orange.svg)](https://anthropic.com)
-[![GitHub API](https://img.shields.io/badge/GitHub-API%20v3-black.svg)](https://docs.github.com/en/rest)
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![README CLI quality](https://github.com/AhmedSevindik/github_readme_uretici/actions/workflows/ci.yml/badge.svg)](https://github.com/AhmedSevindik/github_readme_uretici/actions/workflows/ci.yml)
 
----
+A dependency-free Python CLI for generating **reviewable README drafts** from GitHub repositories. It defaults to a deterministic template and never writes to GitHub during generation. An optional Claude mode enriches a draft using public repository evidence.
 
-## 📌 Hakkında / About
+## What it does
 
-**TR:** GitHub repolarınızı otomatik olarak analiz eden ve yapay zeka destekli profesyonel README.md dosyaları üreten bir Python uygulaması.
+- Accepts an `owner/repo` identifier or HTTPS GitHub URL.
+- Resolves the actual default branch, or an explicit branch, tag or commit, and inspects its immutable Git tree.
+- Detects common manifests and source files, including Python, Flutter/Dart, JavaScript, TypeScript, C/C++ and Arduino.
+- Generates English or Turkish Markdown without an AI key in template mode.
+- Optionally uses Claude for AI drafts. Sharing selected public source excerpts requires an additional flag.
+- Publishes a separately reviewed local draft only when the target branch and expected README blob SHA are supplied.
+- Fails safely on incomplete repository trees, API errors and stale README versions.
 
-**EN:** A Python application that automatically analyzes your GitHub repositories and generates professional README.md files powered by Claude AI.
+## Quick start
 
----
+Python 3.11 or newer. No third-party Python dependencies.
 
-## ✨ Özellikler / Features
-
-**TR:**
-- 🔍 GitHub repo URL'sinden otomatik kod analizi
-- 🧠 Anthropic Claude AI ile akıllı README üretimi
-- 📂 Önemli dosyaları otomatik tespit etme
-- 📝 Türkçe ve İngilizce README desteği
-- 🚀 Üretilen README'yi direkt repoya push etme
-- ⚡ Hızlı ve kolay kullanım
-
-**EN:**
-- 🔍 Automatic code analysis from GitHub repo URL
-- 🧠 Smart README generation with Anthropic Claude AI
-- 📂 Automatic detection of important files
-- 📝 Turkish and English README support
-- 🚀 Direct push of generated README to repository
-- ⚡ Fast and easy to use
-
----
-
-## 🛠️ Kullanılan Teknolojiler / Technologies Used
-
-| Teknoloji | Açıklama / Description |
-|-----------|----------------------|
-| `Python 3.8+` | Ana programlama dili / Main programming language |
-| `Anthropic Claude API` | README üretimi için yapay zeka / AI for README generation |
-| `GitHub REST API v3` | Repo analizi ve dosya işlemleri / Repo analysis and file operations |
-| `python-dotenv` | Ortam değişkeni yönetimi / Environment variable management |
-| `requests` | HTTP istekleri / HTTP requests |
-
----
-
-## 📋 Gereksinimler / Requirements
-
-```
-anthropic
-requests
-python-dotenv
-```
-
----
-
-## ⚙️ Kurulum / Installation
-
-### TR: Adım Adım Kurulum
-
-**1. Repoyu klonlayın:**
-```bash
-git clone https://github.com/kullanici_adi/github_readme_uretici.git
+```sh
+git clone https://github.com/AhmedSevindik/github_readme_uretici.git
 cd github_readme_uretici
+python main.py --help
+python main.py generate AhmedSevindik/turkish_validators --output readme-preview.md
 ```
 
-**2. Sanal ortam oluşturun:**
-```bash
-python -m venv venv
+Omit `--output` to print Markdown to stdout. Local output files are created exclusively; an existing file will not be overwritten. The reported inspected ref, commit and README blob SHA are printed to stderr.
 
-# Windows
-venv\Scripts\activate
-
-# macOS/Linux
-source venv/bin/activate
+```sh
+python main.py generate owner/repo --ref feature/docs --language tr
 ```
 
-**3. Bağımlılıkları yükleyin:**
-```bash
-pip install -r requirements.txt
+Template mode reads GitHub metadata and file paths, not the implementation contents. It intentionally identifies unverified behavior rather than guessing setup commands or claiming tests passed.
+
+## Optional Claude mode
+
+Set environment variables in your terminal or secret manager, not in source code:
+
+| Variable | Purpose |
+| --- | --- |
+| `GITHUB_TOKEN` | Optional for reading public repositories; required for publishing, or private template previews |
+| `ANTHROPIC_API_KEY` | Required only for Claude mode |
+| `ANTHROPIC_MODEL` | An available model ID from your Anthropic account |
+
+The tool reads process environment variables; it does not automatically load a `.env` file.
+
+```sh
+python main.py generate owner/repo --engine claude --output ai-draft.md
 ```
 
-**4. Ortam değişkenlerini ayarlayın:**
-```bash
-cp .env.example .env
+Claude mode sends metadata and selected file paths to Anthropic. To explicitly include source excerpts:
+
+```sh
+python main.py generate owner/repo --engine claude --include-source --output source-draft.md
 ```
 
-`.env` dosyasını düzenleyin:
-```env
-GITHUB_TOKEN=your_github_token_here
-ANTHROPIC_API_KEY=your_anthropic_api_key_here
+The source option reads up to 12 allowlisted files, each at most 64 KiB, and sends at most 2,000 characters per file. It skips common sensitive paths, binaries, generated files and likely embedded secrets. These filters are not a guarantee against secret disclosure. Only use source sharing for public code you are authorized to send; Claude mode rejects private repositories. AI requests may incur provider charges. Always review the draft for mistakes and unsafe links before using it.
+
+## Publish a reviewed README
+
+Inspect the draft and the existing README first. The `generate` command prints the existing root README blob SHA (or `missing`), which serves as an optimistic concurrency check.
+
+Use a repository-scoped fine-grained GitHub token with Contents write permission, preferably on a review branch you created. Publishing is a separate action; the tool does not create branches or pull requests.
+
+```sh
+python main.py publish owner/repo --branch feature/docs --expected-sha REPLACE_WITH_README_BLOB_SHA --file readme-preview.md
 ```
 
----
+Use `--expected-sha missing` only when the preview explicitly reported that there was no root README. If the README changed after generation, publication is rejected. Existing branch protection and API permissions still apply.
 
-### EN: Step by Step Installation
+## Architecture
 
-**1. Clone the repository:**
-```bash
-git clone https://github.com/username/github_readme_uretici.git
-cd github_readme_uretici
+```text
+main.py              CLI, preview and explicit publish
+github_api.py        GitHub REST transport, snapshot and guarded update
+readme_uretici.py    Template renderer and optional Claude generation
+test_readme_generator.py  Unit and CLI tests with fake API transport
 ```
 
-**2. Create virtual environment:**
-```bash
-python -m venv venv
+## Quality checks
 
-# Windows
-venv\Scripts\activate
-
-# macOS/Linux
-source venv/bin/activate
+```sh
+python -m unittest discover -v
+python main.py --help
 ```
 
-**3. Install dependencies:**
-```bash
-pip install -r requirements.txt
+GitHub Actions runs the tests on Python 3.11, 3.12 and 3.13. Tests use locally mocked API responses and do not need credentials, network access or paid AI requests.
+
+## Türkçe kullanım
+
+```sh
+python main.py generate AhmedSevindik/turkish_validators --language tr --output taslak.md
 ```
 
-**4. Set environment variables:**
-```bash
-cp .env.example .env
-```
+Taslak varsayılan olarak GitHub'a yazılmaz. Claude kullanmak isteğe bağlıdır; özel depoların içeriği Claude'a gönderilmez. Dosyayı kontrol ettikten sonra açıkça `publish` komutunu çalıştırabilirsiniz.
 
-Edit `.env` file:
-```env
-GITHUB_TOKEN=your_github_token_here
-ANTHROPIC_API_KEY=your_anthropic_api_key_here
-```
+## Limitations
 
----
-
-## 🔑 API Anahtarları / API Keys
-
-### GitHub Token
-1. GitHub → Settings → Developer Settings adresine gidin
-2. **Personal access tokens** → **Tokens (classic)** seçin
-3. `repo` ve `contents:write` izinlerini etkinleştirin
-4. Oluşturulan token'ı `.env` dosyasına ekleyin
-
-### Anthropic API Key
-1. [console.anthropic.com](https://console.anthropic.com) adresine gidin
-2. API Keys bölümünden yeni bir anahtar oluşturun
-3. Oluşturulan anahtarı `.env` dosyasına ekleyin
-
----
-
-## 🚀 Kullanım / Usage
-
-### TR: Kullanım
-
-```bash
-python main.py
-```
-
-Program çalıştığında:
-```
-GitHub repo URL gir: https://github.com/kullanici/repo-adi
-```
-
-URL girdikten sonra:
-1. ✅ Repo otomatik analiz edilir
-2. ✅ Önemli dosyalar tespit edilir
-3. ✅ Claude AI ile README üretilir
-4. ✅ README repoya push edilir
-
----
-
-### EN: Usage
-
-```bash
-python main.py
-```
-
-When the program runs:
-```
-GitHub repo URL gir: https://github.com/username/repo-name
-```
-
-After entering the URL:
-1. ✅ Repo is automatically analyzed
-2. ✅ Important files are detected
-3. ✅ README is generated with Claude AI
-4. ✅ README is pushed to the repository
-
----
-
-## 📁 Proje Yapısı / Project Structure
-
-```
-github_readme_uretici/
-│
-├── 📄 main.py              # Ana uygulama / Main application
-├── 📄 github_api.py        # GitHub API işlemleri / GitHub API operations
-├── 📄 readme_uretici.py    # Claude AI README üretici / Claude AI README generator
-├── 📄 .env                 # Ortam değişkenleri / Environment variables (git ignored)
-├── 📄 .env.example         # Örnek env dosyası / Example env file
-├── 📄 requirements.txt     # Python bağımlılıkları / Python dependencies
-└── 📄 README.md            # Bu dosya / This file
-```
-
----
-
-## 🔄 Nasıl Çalışır / How It Works
-
-```
-URL Girişi          GitHub API          Claude AI           Repo
-    │                   │                   │                │
-    │──── URL ─────────▶│                   │                │
-    │                   │── Dosya Listesi ──▶│                │
-    │                   │── Dosya İçerikleri▶│                │
-    │                   │                   │── README Üret ─▶│
-    │                   │                   │                │
-    │◀────────────────────── README.md ─────────────────────│
-```
-
----
-
-## ⚠️ Önemli Notlar / Important Notes
-
-> **TR:** `.env` dosyasını asla GitHub'a push etmeyin. `.gitignore` dosyanıza `.env` eklediğinizden emin olun.
-
-> **EN:** Never push your `.env` file to GitHub. Make sure to add `.env` to your `.gitignore` file.
-
-```gitignore
-# .gitignore
-.env
-__pycache__/
-venv/
-*.pyc
-```
-
----
-
-## 🤝 Katkıda Bulunma / Contributing
-
-**TR:** Katkılarınızı bekliyoruz!
-1. Fork yapın
-2. Feature branch oluşturun (`git checkout -b feature/yeni-ozellik`)
-3. Değiş
+This is a CLI draft generator, not a full static analyzer. Large truncated trees are rejected rather than silently summarized. It does not execute repository code, verify installation instructions, automatically publish, infer a license, or promise factual AI output. Live Anthropic responses require your own account and configuration.
